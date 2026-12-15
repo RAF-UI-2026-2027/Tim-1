@@ -50,6 +50,7 @@ Table game_accounts {
   game_id int [not null, ref: > games.game_id]
   region_id int [not null, ref: > regions.region_id]
   account_level int [not null, default: 1]
+  mmr int [not null]
   first_played_at timestamp
   last_played_at timestamp
 }
@@ -125,6 +126,7 @@ Table account_penalties {
   penalty_id bigint [pk, increment]
   account_id bigint [not null, ref: > accounts.account_id]
   game_id int [not null, ref: > games.game_id]
+  match_id bigint
   reason text [not null]
   issued_at timestamp [not null]
 }
@@ -135,6 +137,28 @@ Table account_penalty_types {
   penalty_type_id int [not null, ref: > penalty_types.penalty_type_id]
   valid_from timestamp [not null]
   valid_to timestamp
+}
+
+Table penalty_appeals {
+  appeal_id bigint [pk, increment]
+  penalty_id bigint [not null, ref: > account_penalties.penalty_id]
+  message text [not null]
+  submitted_at timestamp [not null]
+}
+
+Table appeal_statuses {
+  appeal_status_id int [pk, increment]
+  name varchar(30) [unique, not null]
+  description varchar(255)
+}
+
+Table appeal_status_history {
+  appeal_status_history_id bigint [pk, increment]
+  appeal_id bigint [not null, ref: > penalty_appeals.appeal_id]
+  appeal_status_id int [not null, ref: > appeal_statuses.appeal_status_id]
+  valid_from timestamp [not null]
+  valid_to timestamp
+  note text
 }
 
 Table riot_id_history {
@@ -189,6 +213,30 @@ Table lobby_member_positions {
   preference_order int [not null]
 }
 
+Table ranked_lobbies {
+  ranked_lobby_id bigint [pk, increment]
+  leader_game_account_id bigint [not null, ref: > game_accounts.game_account_id]
+  is_private boolean [not null]
+  created_at timestamp [not null]
+  closed_at timestamp
+  party_size int [not null]
+}
+
+Table ranked_lobby_members {
+  ranked_lobby_member_id bigint [pk, increment]
+  ranked_lobby_id bigint [not null, ref: > ranked_lobbies.ranked_lobby_id]
+  game_account_id bigint [not null, ref: > game_accounts.game_account_id]
+  joined_at timestamp [not null]
+  left_at timestamp
+}
+
+Table ranked_lobby_member_positions {
+  ranked_lobby_member_position_id bigint [pk, increment]
+  ranked_lobby_member_id bigint [not null, ref: > ranked_lobby_members.ranked_lobby_member_id]
+  position_id int [not null, ref: > positions.position_id]
+  preference_order int [not null]
+}
+
 Table matchmaking_tickets {
   ticket_id bigint [pk, increment]
   lobby_id bigint [not null, ref: > lobbies.lobby_id]
@@ -197,7 +245,6 @@ Table matchmaking_tickets {
   estimated_wait_seconds int
   queued_at timestamp [not null]
   left_queue_at timestamp
-  is_ranked bool [not null]
   matchmaking_id bigint [ref: > matchmakings.matchmaking_id]
 }
 
@@ -243,6 +290,24 @@ Table gamemodes {
 
 Table matchmakings {
   matchmaking_id bigint [pk, increment]
+  match_id bigint [unique]
+  started_at timestamp [not null]
+  matched_at timestamp
+}
+
+Table ranked_matchmaking_tickets {
+  ranked_ticket_id bigint [pk, increment]
+  ranked_lobby_id bigint [not null, ref: > ranked_lobbies.ranked_lobby_id]
+  gamemode_id int [not null, ref: > gamemodes.gamemode_id]
+  average_mmr int [not null]
+  estimated_wait_seconds int
+  queued_at timestamp [not null]
+  left_queue_at timestamp
+  ranked_matchmaking_id bigint [ref: > ranked_matchmakings.ranked_matchmaking_id]
+}
+
+Table ranked_matchmakings {
+  ranked_matchmaking_id bigint [pk, increment]
   match_id bigint [unique]
   started_at timestamp [not null]
   matched_at timestamp
@@ -327,6 +392,70 @@ Table champion_select_cancellations {
   cancelled_at timestamp [not null]
 }
 
+Table performance_grades {
+  grade_id int [pk, increment]
+  name varchar(5) [unique, not null]
+  min_score int [not null]
+  max_score int [not null]
+}
+
+Table ranked_tiers {
+  tier_id int [pk, increment]
+  name varchar(20) [not null]
+  division varchar(5)
+  tier_order int [unique, not null]
+}
+
+Table seasons {
+  season_id int [pk, increment]
+  game_id int [not null, ref: > games.game_id]
+  name varchar(50) [not null]
+  start_date date [not null]
+  end_date date
+}
+
+Table ranked_entries {
+  ranked_entry_id bigint [pk, increment]
+  game_account_id bigint [not null, ref: > game_accounts.game_account_id]
+  gamemode_id int [not null, ref: > gamemodes.gamemode_id]
+  season_id int [not null, ref: > seasons.season_id]
+  tier_id int [not null, ref: > ranked_tiers.tier_id]
+  league_points int [not null, default: 0]
+  wins int [not null, default: 0]
+  losses int [not null, default: 0]
+  updated_at timestamp [not null]
+}
+
+Table match_outcomes {
+  outcome_id bigint [pk, increment]
+  game_account_id bigint [not null, ref: > game_accounts.game_account_id]
+  match_id bigint [not null]
+  is_winner boolean [not null]
+  performance_score int [not null]
+  grade_id int [not null, ref: > performance_grades.grade_id]
+  mmr_before int [not null]
+  mmr_change int [not null]
+  created_at timestamp [not null]
+}
+
+Table ranked_match_outcomes {
+  ranked_outcome_id bigint [pk, increment]
+  game_account_id bigint [not null, ref: > game_accounts.game_account_id]
+  ranked_entry_id bigint [not null, ref: > ranked_entries.ranked_entry_id]
+  match_id bigint [not null]
+  is_winner boolean [not null]
+  performance_score int [not null]
+  grade_id int [not null, ref: > performance_grades.grade_id]
+  lp_before int [not null]
+  lp_change int [not null]
+  mmr_before int [not null]
+  mmr_change int [not null]
+  tier_before_id int [not null, ref: > ranked_tiers.tier_id]
+  tier_after_id int [not null, ref: > ranked_tiers.tier_id]
+  is_lp_protected boolean [not null]
+  created_at timestamp [not null]
+}
+
 Table matches {
   match_id bigint [pk, increment]
   gamemode_id int [not null]
@@ -336,6 +465,13 @@ Table matches {
   game_started_at timestamp
   ended_at timestamp
   duration_seconds int
+  fairness_coefficient float [not null]
+  total_kills int [not null, default: 0]
+  total_gold_earned int [not null, default: 0]
+  total_damage_dealt int [not null, default: 0]
+  total_tower_kills int [not null, default: 0]
+  total_dragon_kills int [not null, default: 0]
+  total_baron_kills int [not null, default: 0]
 }
 
 Table team_sides {
@@ -353,6 +489,11 @@ Table match_teams {
   inhibitor_kills int [not null, default: 0]
   dragon_kills int [not null, default: 0]
   baron_kills int [not null, default: 0]
+  kills int [not null, default: 0]
+  deaths int [not null, default: 0]
+  assists int [not null, default: 0]
+  gold_earned int [not null, default: 0]
+  damage_dealt int [not null, default: 0]
 }
 
 Table match_participants {
@@ -387,16 +528,6 @@ Table match_participant_stats {
   vision_score int [not null, default: 0]
 }
 
-Table match_fairness_checks {
-  fairness_check_id bigint [pk, increment]
-  match_id bigint [unique, not null, ref: - matches.match_id]
-  blue_avg_mmr int [not null]
-  red_avg_mmr int [not null]
-  mmr_difference int [not null]
-  is_fair boolean [not null]
-  checked_at timestamp [not null]
-}
-
 Table fairness_issue_types {
   issue_type_id int [pk, increment]
   name varchar(50) [unique, not null]
@@ -406,52 +537,159 @@ Table fairness_issue_types {
 
 Table match_fairness_issues {
   fairness_issue_id bigint [pk, increment]
-  fairness_check_id bigint [not null, ref: > match_fairness_checks.fairness_check_id]
+  match_id bigint [not null, ref: > matches.match_id]
   issue_type_id int [not null, ref: > fairness_issue_types.issue_type_id]
   participant_id bigint [ref: > match_participants.participant_id]
+  behavior_flag_id bigint [ref: > match_behavior_flags.behavior_flag_id]
   detected_at timestamp [not null]
 }
 
-Table performance_grades {
-  grade_id int [pk, increment]
-  name varchar(5) [unique, not null]
-  min_score int [not null]
-  max_score int [not null]
+Table item_categories {
+  item_category_id int [pk, increment]
+  name varchar(50) [unique, not null]
+  description varchar(255)
 }
 
-Table ranked_tiers {
-  tier_id int [pk, increment]
-  name varchar(20) [not null]
-  division varchar(5)
-  tier_order int [unique, not null]
+Table items {
+  item_id int [pk, increment]
+  item_category_id int [not null, ref: > item_categories.item_category_id]
+  name varchar(100) [unique, not null]
+  gold_cost int [not null]
+  sell_value int [not null]
+  description varchar(255)
+  is_active boolean [not null]
 }
 
-Table ranked_entries {
-  ranked_entry_id bigint [pk, increment]
-  game_account_id bigint [not null, ref: > game_accounts.game_account_id]
-  gamemode_id int [not null, ref: > gamemodes.gamemode_id]
-  tier_id int [not null, ref: > ranked_tiers.tier_id]
-  league_points int [not null, default: 0]
-  mmr int [not null]
-  wins int [not null, default: 0]
-  losses int [not null, default: 0]
-  updated_at timestamp [not null]
+Table match_participant_items {
+  participant_item_id bigint [pk, increment]
+  participant_id bigint [not null, ref: > match_participants.participant_id]
+  item_id int [not null, ref: > items.item_id]
+  slot int [not null]
+  purchased_at_ms int [not null]
+
+  indexes {
+    (participant_id, slot) [unique]
+  }
 }
 
-Table match_outcomes {
-  outcome_id bigint [pk, increment]
-  game_account_id bigint [not null, ref: > game_accounts.game_account_id]
-  ranked_entry_id bigint [ref: > ranked_entries.ranked_entry_id]
-  match_id bigint [not null]
-  is_winner boolean [not null]
-  performance_score int [not null]
-  grade_id int [not null, ref: > performance_grades.grade_id]
-  lp_before int
-  lp_change int
-  mmr_before int [not null]
-  mmr_change int [not null]
-  tier_before_id int [ref: > ranked_tiers.tier_id]
-  tier_after_id int [ref: > ranked_tiers.tier_id]
-  is_lp_protected boolean [not null]
-  created_at timestamp [not null]
+Table match_event_types {
+  event_type_id int [pk, increment]
+  name varchar(50) [unique, not null]
+  description varchar(255)
+}
+
+Table match_events {
+  event_id bigint [pk, increment]
+  match_id bigint [not null, ref: > matches.match_id]
+  event_type_id int [not null, ref: > match_event_types.event_type_id]
+  participant_id bigint [ref: > match_participants.participant_id]
+  victim_participant_id bigint [ref: > match_participants.participant_id]
+  match_team_id bigint [ref: > match_teams.match_team_id]
+  game_time_ms int [not null]
+  position_x int
+  position_y int
+}
+
+Table match_event_assists {
+  event_assist_id bigint [pk, increment]
+  event_id bigint [not null, ref: > match_events.event_id]
+  participant_id bigint [not null, ref: > match_participants.participant_id]
+}
+
+Table input_action_types {
+  action_type_id int [pk, increment]
+  name varchar(50) [unique, not null]
+  description varchar(255)
+}
+
+Table match_participant_actions {
+  action_id bigint [pk, increment]
+  participant_id bigint [not null, ref: > match_participants.participant_id]
+  action_type_id int [not null, ref: > input_action_types.action_type_id]
+  item_id int [ref: > items.item_id]
+  target_participant_id bigint [ref: > match_participants.participant_id]
+  game_time_ms int [not null]
+  position_x int
+  position_y int
+}
+
+Table match_participant_minute_stats {
+  minute_stat_id bigint [pk, increment]
+  participant_id bigint [not null, ref: > match_participants.participant_id]
+  minute int [not null]
+  move_clicks int [not null, default: 0]
+  ability_casts int [not null, default: 0]
+  pings int [not null, default: 0]
+  distance_moved int [not null, default: 0]
+  gold_earned int [not null, default: 0]
+  total_gold int [not null, default: 0]
+  minions_killed int [not null, default: 0]
+  deaths int [not null, default: 0]
+  seconds_idle int [not null, default: 0]
+
+  indexes {
+    (participant_id, minute) [unique]
+  }
+}
+
+Table behavior_flag_types {
+  flag_type_id int [pk, increment]
+  name varchar(50) [unique, not null]
+  description varchar(255)
+  severity int [not null]
+}
+
+Table behavior_metrics {
+  metric_id int [pk, increment]
+  name varchar(50) [unique, not null]
+  unit varchar(30) [not null]
+  description varchar(255)
+}
+
+Table behavior_rules {
+  rule_id int [pk, increment]
+  flag_type_id int [not null, ref: > behavior_flag_types.flag_type_id]
+  metric_id int [not null, ref: > behavior_metrics.metric_id]
+  name varchar(100) [unique, not null]
+  min_threshold float
+  max_threshold float
+  time_window_seconds int [not null]
+  is_active boolean [not null]
+}
+
+Table match_behavior_flags {
+  behavior_flag_id bigint [pk, increment]
+  participant_id bigint [not null, ref: > match_participants.participant_id]
+  rule_id int [not null, ref: > behavior_rules.rule_id]
+  measured_value float [not null]
+  min_threshold_at_detection float
+  max_threshold_at_detection float
+  detected_at_ms int [not null]
+}
+
+Table match_behavior_scores {
+  behavior_score_id bigint [pk, increment]
+  participant_id bigint [unique, not null, ref: - match_participants.participant_id]
+  actions_per_minute float [not null]
+  total_idle_seconds int [not null, default: 0]
+  deaths_per_10_min float [not null]
+  items_sold_count int [not null, default: 0]
+  behavior_score int [not null]
+  is_suspected_troll boolean [not null]
+  calculated_at timestamp [not null]
+}
+
+Table review_verdicts {
+  verdict_id int [pk, increment]
+  name varchar(50) [unique, not null]
+  description varchar(255)
+}
+
+Table behavior_reviews {
+  review_id bigint [pk, increment]
+  behavior_score_id bigint [not null, ref: > match_behavior_scores.behavior_score_id]
+  verdict_id int [not null, ref: > review_verdicts.verdict_id]
+  reviewer_id bigint [not null]
+  notes text
+  reviewed_at timestamp [not null]
 }
